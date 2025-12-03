@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<title>Sistema de Aniversariantes</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  body {margin:0; background:#0b1220; color:#e9eef8; font-family:Arial,sans-serif; padding:20px;}
+  h1 {margin-bottom:4px;}
+  .lead {color:#c1c7d6; margin-bottom:20px;}
+  .panel {background:#101727; padding:16px; border-radius:10px; margin-bottom:20px; box-shadow:0 0 20px rgba(0,0,0,0.4);}
+  button {background:#7b5cff; color:#fff; border:none; padding:9px 14px; border-radius:8px; cursor:pointer; font-weight:600;}
+  button.danger {background:#e53935;}
+  .list {margin-top:16px; display:grid; gap:12px;}
+  .card {display:flex; justify-content:space-between; align-items:center; background:#141c30; padding:14px; border-radius:10px; border-left:4px solid transparent;}
+  .card.today {border-left:4px solid #00e676;}
+  .card.soon {border-left:4px solid #ffeb3b;}
+  .muted {color:#9ca5b5; font-size:14px;}
+  .badge {padding:5px 8px; border-radius:6px; font-weight:600; font-size:13px;}
+  .b-today {background:#00e676; color:#000;}
+  .b-soon {background:#ffeb3b; color:#000;}
+  .modal {position:fixed; inset:0; background:rgba(0,0,0,0.6); display:none; place-items:center; z-index:10;}
+  .modal.show {display:grid;}
+  .modal-box {background:#101727; padding:20px; border-radius:10px; width:450px; max-width:95%;}
+  input {width:100%; padding:10px; border-radius:8px; border:none; margin-bottom:10px; background:#182235; color:#fff;}
+  .alert {background:#00e676; padding:12px; color:#000; border-radius:8px; margin-bottom:14px; font-weight:bold;}
+  .alert.upcoming {background:#ffeb3b; color:#000;}
+</style>
+</head>
+<body>
+
+<h1>Sistema de Aniversariantes</h1>
+<p class="lead">Registrar e acompanhar aniversários com alertas automáticos.</p>
+
+<div id="alertArea"></div>
+
+<div class="panel">
+  <button id="btnNew">+ Novo Cadastro</button>
+  <input id="search" placeholder="Pesquisar..." style="margin-left:10px; padding:9px; border-radius:8px; border:none; width:200px;" />
+  <div class="list" id="list"></div>
+</div>
+
+<!-- Modal -->
+<div class="modal" id="modal">
+  <div class="modal-box">
+    <h2 id="modalTitle">Novo contato</h2>
+    <input id="name" placeholder="Nome" />
+    <input id="company" placeholder="Empresa / Setor" />
+    <input id="dob" type="date" min="1940-01-01" max="2025-12-31" />
+    <input id="contact" placeholder="Telefone / Email" />
+    <div style="text-align:right;">
+      <button onclick="closeModal()" style="background:#444;margin-right:8px;">Cancelar</button>
+      <button onclick="saveContact()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const KEY = "aniversarios_app";
+let contacts = JSON.parse(localStorage.getItem(KEY) || "[]");
+let editing = null;
+
+const modal = document.getElementById("modal");
+const list = document.getElementById("list");
+const alertArea = document.getElementById("alertArea");
+const search = document.getElementById("search");
+document.getElementById("btnNew").onclick = openNew;
+
+function parseDate(d){ const [y,m,day] = d.split("-").map(Number); return new Date(y,m-1,day); }
+function nextBirthday(dob){ const today = new Date(); const [y,m,d] = dob.split("-").map(Number); let next=new Date(today.getFullYear(),m-1,d); if(next<new Date(today.getFullYear(),today.getMonth(),today.getDate())) next.setFullYear(today.getFullYear()+1); return next; }
+function daysTo(date){ const today=new Date(); const d1=new Date(today.getFullYear(),today.getMonth(),today.getDate()); const d2=new Date(date.getFullYear(),date.getMonth(),date.getDate()); return Math.round((d2-d1)/(1000*60*60*24)); }
+
+function openNew(){
+  editing=null;
+  document.getElementById("modalTitle").innerText="Novo contato";
+  document.getElementById("name").value="";
+  document.getElementById("company").value="";
+  document.getElementById("dob").value="";
+  document.getElementById("contact").value="";
+  modal.classList.add("show");
+}
+
+function openEdit(id){
+  const c=contacts.find(x=>x.id===id); editing=id;
+  document.getElementById("modalTitle").innerText="Editar contato";
+  document.getElementById("name").value=c.name;
+  document.getElementById("company").value=c.company;
+  document.getElementById("dob").value=c.dob;
+  document.getElementById("contact").value=c.contact;
+  modal.classList.add("show");
+}
+
+function closeModal(){ modal.classList.remove("show"); }
+function cryptoID(){ return crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2); }
+
+function saveContact(){
+  const obj={id:editing||cryptoID(),
+    name:document.getElementById("name").value.trim(),
+    company:document.getElementById("company").value.trim(),
+    dob:document.getElementById("dob").value,
+    contact:document.getElementById("contact").value.trim()
+  };
+  if(!obj.name||!obj.dob){ alert("Nome e data são obrigatórios!"); return; }
+  if(editing){ contacts=contacts.map(c=>c.id===editing?obj:c); } else contacts.push(obj);
+  save(); closeModal();
+}
+
+function save(){ localStorage.setItem(KEY,JSON.stringify(contacts)); render(); }
+
+function renderAlerts(){
+  alertArea.innerHTML="";
+  const today=[],week=[];
+  contacts.forEach(c=>{
+    const next=nextBirthday(c.dob);
+    const dias=daysTo(next);
+    if(dias===0) today.push(c);
+    if(dias>0 && dias<=7) week.push({c,dias});
+  });
+  if(today.length>0){
+    const a=document.createElement("div"); a.className="alert";
+    a.innerHTML="🎉 Hoje é aniversário de: <b>"+today.map(x=>x.name).join(", ")+"</b>!";
+    alertArea.appendChild(a);
+  }
+  if(week.length>0){
+    const b=document.createElement("div"); b.className="alert upcoming";
+    b.innerHTML="📅 Aniversários nos próximos 7 dias: <b>"+week.map(x=>`${x.c.name} (em ${x.dias} dias)`).join(", ")+"</b>";
+    alertArea.appendChild(b);
+  }
+}
+
+function render(){
+  renderAlerts();
+  const q=search.value.toLowerCase();
+  let items=contacts.filter(c=>c.name.toLowerCase().includes(q)||c.company.toLowerCase().includes(q));
+  items.sort((a,b)=>daysTo(nextBirthday(a.dob))-daysTo(nextBirthday(b.dob)));
+  list.innerHTML="";
+  items.forEach(c=>{
+    const next=nextBirthday(c.dob); const dias=daysTo(next);
+    const card=document.createElement("div"); card.className="card";
+    if(dias===0) card.classList.add("today"); else if(dias<=7) card.classList.add("soon");
+    let badge="";
+    if(dias===0) badge=`<span class="badge b-today">🎉 Hoje!</span>`;
+    else if(dias===1) badge=`<span class="badge b-soon">Amanhã</span>`;
+    else if(dias>1) badge=`<span class="badge b-soon">Em ${dias} dias</span>`;
+    card.innerHTML=`<div><strong>${c.name}</strong> <span class="muted">• ${c.company||"—"}</span>
+      <div class="muted">Nascimento: ${c.dob}</div></div>
+      <div>${badge}<div style="text-align:right;margin-top:6px;">
+        <button onclick="openEdit('${c.id}')">Editar</button>
+        <button class="danger" onclick="deleteContact('${c.id}')">Excluir</button>
+      </div></div>`;
+    list.appendChild(card);
+  });
+}
+
+function deleteContact(id){ if(!confirm("Deseja remover?")) return; contacts=contacts.filter(c=>c.id!==id); save(); }
+
+search.oninput=render;
+render();
+</script>
+
+</body>
+</html>
